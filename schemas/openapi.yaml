@@ -1,0 +1,1652 @@
+openapi: "3.1.0"
+info:
+  title: Zuno GI Claims Investigation API
+  version: "1.0.0"
+  description: |
+    Case API for the Zuno GI Claims Investigation Platform.
+    Single writer of Aurora PostgreSQL. All endpoints require JWT auth
+    via Azure AD (MSAL) unless noted otherwise.
+
+servers:
+  - url: https://api.claims.zuno.internal/api/v1
+    description: Production
+  - url: https://api.claims-dev.zuno.internal/api/v1
+    description: Dev/UAT
+
+# ─── Security ─────────────────────────────────────────────────────────────────
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Azure AD JWT validated by Lambda authorizer
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: TPA API key for intake endpoint
+    uploadToken:
+      type: apiKey
+      in: path
+      name: token
+      description: Signed JWT for external document upload
+
+  # ─── Shared Schemas ──────────────────────────────────────────────────────────
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        data: {}
+        meta:
+          type: object
+          properties:
+            request_id:
+              type: string
+              format: uuid
+            timestamp:
+              type: string
+              format: date-time
+
+    PaginatedEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            meta:
+              type: object
+              properties:
+                next_cursor:
+                  type: string
+                  nullable: true
+                total_count:
+                  type: integer
+
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+
+    CaseSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        display_id:
+          type: string
+          example: "CASE-1041"
+        tpa_id:
+          type: string
+          format: uuid
+        tpa_name:
+          type: string
+        status:
+          $ref: "#/components/schemas/CaseStatus"
+        claim_type:
+          type: string
+          enum: [cashless, reimbursement]
+          nullable: true
+        claimant_name:
+          type: string
+          nullable: true
+        hospital_name:
+          type: string
+          nullable: true
+        is_over_tat:
+          type: boolean
+        tat_deadline:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    CaseDetail:
+      allOf:
+        - $ref: "#/components/schemas/CaseSummary"
+        - type: object
+          properties:
+            policy_number:
+              type: string
+              nullable: true
+            extracted_fields:
+              type: object
+            consistency_flags:
+              type: array
+              items:
+                type: object
+            mandatory_documents_met:
+              type: boolean
+              nullable: true
+            mandatory_documents_missing:
+              type: array
+              items:
+                type: string
+            fraud_scored:
+              type: boolean
+            fraud_flags:
+              type: array
+              items:
+                $ref: "#/components/schemas/FraudFlag"
+            fraud_model_version:
+              type: string
+              nullable: true
+            investigation_decision:
+              type: string
+              nullable: true
+            investigation_decision_reason:
+              type: string
+              nullable: true
+            documents:
+              type: array
+              items:
+                $ref: "#/components/schemas/Document"
+            assignments:
+              type: array
+              items:
+                $ref: "#/components/schemas/Assignment"
+            notes:
+              type: array
+              items:
+                $ref: "#/components/schemas/CaseNote"
+            orbit_reports:
+              type: array
+              items:
+                $ref: "#/components/schemas/OrbitReport"
+            decision:
+              $ref: "#/components/schemas/Decision"
+              nullable: true
+            timeline:
+              type: array
+              items:
+                $ref: "#/components/schemas/AuditEvent"
+            tat_started_at:
+              type: string
+              format: date-time
+              nullable: true
+            tat_paused_at:
+              type: string
+              format: date-time
+              nullable: true
+            tat_total_paused_seconds:
+              type: integer
+            created_by:
+              type: string
+              format: uuid
+              nullable: true
+            updated_at:
+              type: string
+              format: date-time
+
+    CaseStatus:
+      type: string
+      enum:
+        - created
+        - processing
+        - consistency_check
+        - pending_review
+        - pending_scoring
+        - scored
+        - pending_assignment
+        - assigned
+        - under_investigation
+        - on_hold
+        - pending_orbit_report
+        - pending_decision
+        - closed_approved
+        - closed_repudiated
+        - escalated
+
+    Document:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        filename:
+          type: string
+        document_type:
+          type: string
+          nullable: true
+        source:
+          type: string
+          enum: [tpa_upload, manual_upload, email_intake, claimant_upload, hospital_upload, pipeline_separated, investigator_upload]
+        content_type:
+          type: string
+        file_size_bytes:
+          type: integer
+        language:
+          type: string
+          nullable: true
+        page_count:
+          type: integer
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    Assignment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        investigator_id:
+          type: string
+          format: uuid
+        investigator_name:
+          type: string
+        status:
+          type: string
+          enum: [assigned, accepted, rejected, reassigned, timed_out]
+        is_manual:
+          type: boolean
+        assigned_at:
+          type: string
+          format: date-time
+        accepted_at:
+          type: string
+          format: date-time
+          nullable: true
+        rejected_at:
+          type: string
+          format: date-time
+          nullable: true
+        rejection_reason:
+          type: string
+          nullable: true
+
+    CaseNote:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+        note_type:
+          type: string
+          enum: [phone_call, hospital_visit, comment, hold_reason, rejection_reason]
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    OrbitReport:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        colour_code:
+          type: string
+          nullable: true
+        summary:
+          type: string
+          nullable: true
+        report_s3_key:
+          type: string
+        documents_analysed:
+          type: array
+          items:
+            type: string
+        metrics:
+          type: object
+        model_version:
+          type: string
+          nullable: true
+        generated_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    Decision:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        decision:
+          type: string
+          enum: [approved, repudiated]
+        reason:
+          type: string
+        decided_by:
+          type: string
+          format: uuid
+        decided_by_name:
+          type: string
+        decided_at:
+          type: string
+          format: date-time
+        is_escalated:
+          type: boolean
+
+    FraudFlag:
+      type: object
+      properties:
+        flag:
+          type: string
+        signal:
+          type: string
+        severity:
+          type: string
+          enum: [low, medium, high]
+        confidence:
+          type: number
+
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_type:
+          type: string
+        actor_type:
+          type: string
+        actor_name:
+          type: string
+          nullable: true
+        details:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_type:
+          type: string
+        title:
+          type: string
+        message:
+          type: string
+        case_id:
+          type: string
+          format: uuid
+          nullable: true
+        is_read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        display_name:
+          type: string
+        role:
+          type: string
+          enum: [claims_user, investigator, admin]
+        is_active:
+          type: boolean
+        tpa_assignments:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    TPA:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        code:
+          type: string
+        is_active:
+          type: boolean
+
+# ─── Paths ────────────────────────────────────────────────────────────────────
+paths:
+
+  # ── Health ─────────────────────────────────────────────────────────────────
+  /health:
+    get:
+      operationId: healthCheck
+      summary: Health check
+      security: []
+      tags: [System]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  version:
+                    type: string
+
+  # ── Cases ──────────────────────────────────────────────────────────────────
+  /cases:
+    get:
+      operationId: listCases
+      summary: List cases (paginated, filtered by user's TPA scope)
+      tags: [Cases]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/CaseStatus"
+        - name: claim_type
+          in: query
+          schema:
+            type: string
+            enum: [cashless, reimbursement]
+        - name: tpa_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: is_over_tat
+          in: query
+          schema:
+            type: boolean
+        - name: assigned_to
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+            maximum: 100
+      responses:
+        "200":
+          description: Paginated list of cases
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CaseSummary"
+
+    post:
+      operationId: createCase
+      summary: Create a case (manual upload)
+      tags: [Cases]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tpa_id]
+              properties:
+                tpa_id:
+                  type: string
+                  format: uuid
+                tpa_claim_reference:
+                  type: string
+                claim_type:
+                  type: string
+                  enum: [cashless, reimbursement]
+                claimant_name:
+                  type: string
+                policy_number:
+                  type: string
+                hospital_name:
+                  type: string
+      responses:
+        "201":
+          description: Case created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CaseDetail"
+
+  /cases/search:
+    get:
+      operationId: searchCases
+      summary: Full-text search via OpenSearch
+      tags: [Cases]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CaseSummary"
+
+  /cases/{case_id}:
+    get:
+      operationId: getCase
+      summary: Get full case detail (workbench payload)
+      tags: [Cases]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Case detail
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        $ref: "#/components/schemas/CaseDetail"
+        "404":
+          description: Case not found
+
+  # ── Documents ──────────────────────────────────────────────────────────────
+  /cases/{case_id}/documents/upload-url:
+    post:
+      operationId: getDocumentUploadUrl
+      summary: Get presigned S3 upload URL for a document
+      tags: [Documents]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, content_type]
+              properties:
+                filename:
+                  type: string
+                content_type:
+                  type: string
+                source:
+                  type: string
+                  enum: [manual_upload, investigator_upload]
+                  default: manual_upload
+      responses:
+        "200":
+          description: Presigned URL
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          upload_url:
+                            type: string
+                          document_id:
+                            type: string
+                            format: uuid
+                          s3_key:
+                            type: string
+                          expires_in_seconds:
+                            type: integer
+
+  /cases/{case_id}/documents/{document_id}/download-url:
+    get:
+      operationId: getDocumentDownloadUrl
+      summary: Get presigned S3 download URL
+      tags: [Documents]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Presigned download URL
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          download_url:
+                            type: string
+                          expires_in_seconds:
+                            type: integer
+
+  /cases/{case_id}/documents/{document_id}:
+    delete:
+      operationId: deleteDocument
+      summary: Soft-delete a document
+      tags: [Documents]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted
+
+  # ── Case Actions ───────────────────────────────────────────────────────────
+  /cases/{case_id}/submit-for-scoring:
+    post:
+      operationId: submitForScoring
+      summary: Send case to fraud scoring
+      tags: [Case Actions]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Submitted
+        "409":
+          description: Case not in correct status
+
+  /cases/{case_id}/investigation-decision:
+    post:
+      operationId: makeInvestigationDecision
+      summary: Decide whether to send case for investigation
+      tags: [Case Actions]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [investigate, skip_investigation]
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Decision recorded
+
+  /cases/{case_id}/final-decision:
+    post:
+      operationId: makeFinalDecision
+      summary: Approve or repudiate the claim
+      tags: [Case Actions]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, reason]
+              properties:
+                decision:
+                  type: string
+                  enum: [approved, repudiated]
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Decision recorded, case closed
+        "409":
+          description: Case not in correct status
+
+  # ── Assignment ─────────────────────────────────────────────────────────────
+  /cases/{case_id}/assignments:
+    post:
+      operationId: assignInvestigator
+      summary: Manually assign an investigator (or trigger auto-routing)
+      tags: [Assignment]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                investigator_id:
+                  type: string
+                  format: uuid
+                  description: Omit for auto-routing
+      responses:
+        "201":
+          description: Assigned
+        "409":
+          description: Case not assignable
+
+  /cases/{case_id}/assignments/{assignment_id}/accept:
+    post:
+      operationId: acceptAssignment
+      summary: Investigator accepts the assignment
+      tags: [Assignment]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Accepted
+
+  /cases/{case_id}/assignments/{assignment_id}/reject:
+    post:
+      operationId: rejectAssignment
+      summary: Investigator rejects the assignment
+      tags: [Assignment]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: assignment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Rejected, re-routing triggered
+
+  /cases/{case_id}/hold:
+    post:
+      operationId: putCaseOnHold
+      summary: Put case on hold (investigator)
+      tags: [Assignment]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Case on hold
+
+  /cases/{case_id}/resume:
+    post:
+      operationId: resumeCase
+      summary: Resume case from hold
+      tags: [Assignment]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Resumed
+
+  /cases/{case_id}/reassign:
+    post:
+      operationId: reassignCase
+      summary: Reassign to a different investigator
+      tags: [Assignment]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                investigator_id:
+                  type: string
+                  format: uuid
+                  description: Omit for auto-routing
+                reason:
+                  type: string
+      responses:
+        "200":
+          description: Reassigned
+
+  # ── Investigation ──────────────────────────────────────────────────────────
+  /cases/{case_id}/request-documents:
+    post:
+      operationId: requestDocuments
+      summary: Request documents from claimant or hospital
+      tags: [Investigation]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipient_type, channel, documents_needed]
+              properties:
+                recipient_type:
+                  type: string
+                  enum: [claimant, hospital]
+                channel:
+                  type: string
+                  enum: [email, sms]
+                contact:
+                  type: string
+                  description: Email or phone number
+                documents_needed:
+                  type: string
+      responses:
+        "201":
+          description: Request sent
+
+  /cases/{case_id}/follow-ups:
+    post:
+      operationId: logFollowUp
+      summary: Log a phone call or hospital visit
+      tags: [Investigation]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note_type, content]
+              properties:
+                note_type:
+                  type: string
+                  enum: [phone_call, hospital_visit]
+                content:
+                  type: string
+      responses:
+        "201":
+          description: Follow-up logged
+
+  /cases/{case_id}/upload-findings:
+    post:
+      operationId: uploadFindings
+      summary: Upload investigation findings and trigger Orbit report
+      tags: [Investigation]
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [summary]
+              properties:
+                summary:
+                  type: string
+                document_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  description: IDs of previously uploaded finding documents
+      responses:
+        "200":
+          description: Findings uploaded, Orbit report triggered
+
+  # ── Pipeline Integration ───────────────────────────────────────────────────
+  /cases/{case_id}/pipeline-results:
+    post:
+      operationId: writePipelineResults
+      summary: Pipeline writes results back to a case
+      tags: [Pipeline]
+      description: |
+        Called by the GenAI pipeline (service token auth).
+        Never overwrites human-edited fields. Idempotent on (pipeline_run_id, stage, version).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: case_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pipeline_run_id, stage, version]
+              properties:
+                pipeline_run_id:
+                  type: string
+                  format: uuid
+                stage:
+                  type: string
+                  enum: [ocr_classification, extraction, consistency_check, fraud_scoring, orbit_report]
+                version:
+                  type: integer
+                results:
+                  type: object
+                error:
+                  type: object
+                  properties:
+                    code:
+                      type: string
+                    message:
+                      type: string
+                    retryable:
+                      type: boolean
+      responses:
+        "200":
+          description: Results stored
+        "409":
+          description: Duplicate (idempotent, no error)
+
+  # ── Notifications ──────────────────────────────────────────────────────────
+  /notifications:
+    get:
+      operationId: listNotifications
+      summary: List notifications for the current user
+      tags: [Notifications]
+      parameters:
+        - name: is_read
+          in: query
+          schema:
+            type: boolean
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 25
+      responses:
+        "200":
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PaginatedEnvelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/Notification"
+
+  /notifications/{notification_id}/read:
+    post:
+      operationId: markNotificationRead
+      summary: Mark a notification as read
+      tags: [Notifications]
+      parameters:
+        - name: notification_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Marked read
+
+  /notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      summary: Mark all notifications as read
+      tags: [Notifications]
+      responses:
+        "200":
+          description: All marked read
+
+  # ── Dashboard ──────────────────────────────────────────────────────────────
+  /dashboard/kpis:
+    get:
+      operationId: getDashboardKPIs
+      summary: Dashboard KPI tiles
+      tags: [Dashboard]
+      parameters:
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: tpa_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: KPI data
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          claims_received:
+                            type: integer
+                          claims_by_type:
+                            type: object
+                            properties:
+                              cashless:
+                                type: integer
+                              reimbursement:
+                                type: integer
+                          clocks_at_risk:
+                            type: integer
+                          sent_for_investigation:
+                            type: integer
+                          total_cases:
+                            type: integer
+                          cases_waiting_no_backup:
+                            type: integer
+                          average_tat_days:
+                            type: number
+                          over_tat_count:
+                            type: integer
+                          approved_count:
+                            type: integer
+                          repudiated_count:
+                            type: integer
+
+  /dashboard/tat-watchlist:
+    get:
+      operationId: getTatWatchlist
+      summary: Cases sorted by TAT urgency
+      tags: [Dashboard]
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: TAT watchlist
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CaseSummary"
+
+  /dashboard/investigator-workload:
+    get:
+      operationId: getInvestigatorWorkload
+      summary: Active case count per investigator
+      tags: [Dashboard]
+      responses:
+        "200":
+          description: Workload data
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            investigator_id:
+                              type: string
+                              format: uuid
+                            investigator_name:
+                              type: string
+                            active_cases:
+                              type: integer
+                            max_caseload:
+                              type: integer
+
+  /dashboard/export:
+    get:
+      operationId: exportDashboard
+      summary: Export filtered data as Excel
+      tags: [Dashboard]
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [xlsx]
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/CaseStatus"
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: tpa_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Excel file
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+
+  # ── Users (Admin) ──────────────────────────────────────────────────────────
+  /users:
+    get:
+      operationId: listUsers
+      summary: List users (admin only)
+      tags: [Users]
+      parameters:
+        - name: role
+          in: query
+          schema:
+            type: string
+            enum: [claims_user, investigator, admin]
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Users list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/User"
+
+    post:
+      operationId: createUser
+      summary: Create a user (admin only)
+      tags: [Users]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [azure_ad_oid, email, display_name, role]
+              properties:
+                azure_ad_oid:
+                  type: string
+                email:
+                  type: string
+                display_name:
+                  type: string
+                role:
+                  type: string
+                  enum: [claims_user, investigator, admin]
+                tpa_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                max_caseload:
+                  type: integer
+                location:
+                  type: string
+      responses:
+        "201":
+          description: User created
+
+  /users/{user_id}:
+    get:
+      operationId: getUser
+      summary: Get user detail
+      tags: [Users]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User detail
+
+    patch:
+      operationId: updateUser
+      summary: Update user (admin only)
+      tags: [Users]
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+                role:
+                  type: string
+                  enum: [claims_user, investigator, admin]
+                is_active:
+                  type: boolean
+                tpa_ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                max_caseload:
+                  type: integer
+                location:
+                  type: string
+                is_available:
+                  type: boolean
+                leave_start:
+                  type: string
+                  format: date
+                  nullable: true
+                leave_end:
+                  type: string
+                  format: date
+                  nullable: true
+      responses:
+        "200":
+          description: User updated
+
+  /users/me:
+    get:
+      operationId: getCurrentUser
+      summary: Get current user profile
+      tags: [Users]
+      responses:
+        "200":
+          description: Current user
+
+  # ── TPAs (Admin) ───────────────────────────────────────────────────────────
+  /tpas:
+    get:
+      operationId: listTPAs
+      summary: List TPAs
+      tags: [TPAs]
+      responses:
+        "200":
+          description: TPA list
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/TPA"
+
+    post:
+      operationId: createTPA
+      summary: Create TPA (admin only)
+      tags: [TPAs]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, code]
+              properties:
+                name:
+                  type: string
+                code:
+                  type: string
+      responses:
+        "201":
+          description: TPA created
+
+  # ── TPA Intake (API key auth) ──────────────────────────────────────────────
+  /intake/tpa:
+    post:
+      operationId: tpaIntake
+      summary: TPA pushes a new claim via API
+      tags: [Intake]
+      security:
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tpa_id, documents]
+              properties:
+                tpa_id:
+                  type: string
+                tpa_claim_reference:
+                  type: string
+                claimant_name:
+                  type: string
+                policy_number:
+                  type: string
+                hospital_name:
+                  type: string
+                claim_type:
+                  type: string
+                  enum: [cashless, reimbursement]
+                documents:
+                  type: array
+                  items:
+                    type: object
+                    required: [filename, content_type, content_base64]
+                    properties:
+                      filename:
+                        type: string
+                      content_type:
+                        type: string
+                      content_base64:
+                        type: string
+      responses:
+        "201":
+          description: Claim ingested
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          case_id:
+                            type: string
+                            format: uuid
+                          display_id:
+                            type: string
+        "401":
+          description: Invalid API key
+
+  # ── External Upload (token auth) ──────────────────────────────────────────
+  /external/upload/{token}:
+    get:
+      operationId: validateUploadToken
+      summary: Validate external upload token
+      tags: [External Upload]
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Token valid
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          case_display_id:
+                            type: string
+                          request_id:
+                            type: string
+                            format: uuid
+        "401":
+          description: Token invalid or expired
+
+    post:
+      operationId: externalUploadFiles
+      summary: Get presigned upload URLs for external document upload
+      tags: [External Upload]
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sender_type, files]
+              properties:
+                sender_type:
+                  type: string
+                  enum: [claimant, hospital]
+                files:
+                  type: array
+                  items:
+                    type: object
+                    required: [filename, content_type]
+                    properties:
+                      filename:
+                        type: string
+                      content_type:
+                        type: string
+      responses:
+        "200":
+          description: Presigned upload URLs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          uploads:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                document_id:
+                                  type: string
+                                  format: uuid
+                                upload_url:
+                                  type: string
+                                expires_in_seconds:
+                                  type: integer
+        "401":
+          description: Token invalid or expired
