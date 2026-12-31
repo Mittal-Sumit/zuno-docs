@@ -1,0 +1,91 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Build output
+frontend/dist/
+frontend/build/
+backend/dist/
+
+# Test output
+coverage/
+htmlcov/
+.coverage
+.pytest_cache/
+.vitest/
+
+# Logs
+*.log
+logs/
+
+# Docker
+docker-compose.override.yml
+
+# Terraform
+infra/**/.terraform/
+infra/**/*.tfstate
+infra/**/*.tfstate.backup
+infra/**/*.tfvars
+!infra/**/example.tfvars
+.terraform.lock.hcl
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Package locks (keep one, ignore the other)
+# If using npm, keep package-lock.json and ignore yarn.lock
+yarn.lock
+
+# Compiled Python
+*.py[cod]
+*$py.class
+
+# Alembic
+backend/alembic/versions/__pycache__/
+
+# LocalStack
+.localstack/
+volume/
+
+# OpenSearch data
+opensearch-data/
+
+# Uploaded files (local dev)
+uploads/
+
+# Kiro generated (optional — uncomment if you don't want these in git)
+# .kiro/.sessions/

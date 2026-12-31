@@ -21,12 +21,12 @@
 - Async everywhere — no synchronous DB calls in request handlers
 - Log structured JSON (use `structlog` or Python `logging` with JSON formatter)
 
-## TypeScript (Frontend)
+## JavaScript (Frontend)
 
 - **Runtime:** Node 20+
 - **Framework:** React 18 with functional components and hooks only
 - **Build:** Vite
-- **Language:** TypeScript (strict mode)
+- **Language:** JavaScript (ES2022+, JSX)
 - **Styling:** Tailwind CSS (utility-first)
 - **State management:**
   - Server state: TanStack Query (React Query v5) — all API calls go through query/mutation hooks
@@ -36,15 +36,16 @@
 - **Testing:** Vitest + React Testing Library + MSW (Mock Service Worker)
 - **Linting:** ESLint + Prettier
 
-### TypeScript Conventions
+### JavaScript Conventions
 - Use `camelCase` for variables and functions
-- Use `PascalCase` for components and types
+- Use `PascalCase` for components
 - One component per file, file name matches component name
-- Co-locate component tests: `CaseQueue.tsx` + `CaseQueue.test.tsx`
-- API calls in `src/api/` with typed request/response
+- Co-locate component tests: `CaseQueue.jsx` + `CaseQueue.test.jsx`
+- API calls in `src/api/` with JSDoc comments for request/response shapes
 - Pages in `src/pages/`, reusable components in `src/components/`
-- Never use `any` — define proper types from the OpenAPI spec
+- Use PropTypes for component prop validation
 - Prefer `const` over `let`; never use `var`
+- File extensions: `.jsx` for React components, `.js` for utilities/hooks
 
 ## Terraform (Infrastructure)
 
