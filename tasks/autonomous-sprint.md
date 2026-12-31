@@ -327,6 +327,7 @@ Rules:
 ### Task 31: Login page
 - **Status:** [ ]
 - **Read:** specs/auth.md
+- **Mockup:** docs/mockups/login.png — match this design exactly
 - **Create:** frontend/src/pages/LoginPage.jsx
 - **Layout:** Split screen — left teal panel (branding, 5 steps), right panel (sign-in form)
 - Form: email input, password input, role selector chips (TPA User, Investigator, Claims & Investigations, System Administrator, Management), "Sign in" button, "Continue with SSO" button (placeholder)
@@ -335,6 +336,7 @@ Rules:
 
 ### Task 32: App shell (sidebar + topbar)
 - **Status:** [ ]
+- **Mockup:** docs/mockups/upload-claim.png — use the sidebar and topbar layout from this screen
 - **Create:**
   - frontend/src/components/AppShell.jsx — sidebar + topbar + content area
   - frontend/src/components/Sidebar.jsx — logo, role badge, nav links, user info at bottom
@@ -346,6 +348,7 @@ Rules:
 ### Task 33: Upload claim — claim details (step 1)
 - **Status:** [ ]
 - **Read:** specs/intake.md
+- **Mockup:** docs/mockups/upload-claim.png — match this design exactly
 - **Create:**
   - frontend/src/pages/UploadClaim.jsx — 3-step wizard container
   - frontend/src/components/ClaimDetailsForm.jsx — step 1 form
@@ -382,6 +385,7 @@ Rules:
 ### Task 36: Case queue page
 - **Status:** [ ]
 - **Read:** specs/dashboard.md (Backlog section)
+- **Mockup:** docs/mockups/case-queue.png — match this design if available, otherwise follow the spec
 - **Create:**
   - frontend/src/pages/CaseQueue.jsx
   - frontend/src/hooks/useCaseList.js
@@ -399,6 +403,7 @@ Rules:
 ### Task 37: Case detail — header + info
 - **Status:** [ ]
 - **Read:** specs/case-api.md (GET /cases/{id})
+- **Mockup:** docs/mockups/case-detail.png — match this design if available, otherwise follow the spec
 - **Create:**
   - frontend/src/pages/CaseDetail.jsx — two-column layout
   - frontend/src/hooks/useCaseDetail.js
@@ -469,6 +474,7 @@ Rules:
 ### Task 43: Investigator workbench — document review
 - **Status:** [ ]
 - **Read:** specs/investigator-workbench.md
+- **Mockup:** docs/mockups/investigator-workbench.png — match this design if available, otherwise follow the spec
 - **Create:**
   - frontend/src/pages/InvestigatorWorkbench.jsx
 - Document list cards with type badge + source + "Open" button
@@ -499,6 +505,7 @@ Rules:
 ### Task 46: Fraud review page
 - **Status:** [ ]
 - **Read:** specs/decision-closure.md
+- **Mockup:** docs/mockups/fraud-review.png — match this design if available, otherwise follow the spec
 - **Create:** frontend/src/pages/FraudReview.jsx
 - Route: /cases/:caseId/review
 - Two columns: fraud flags (left, with "Fraud model" badge) + orbit report (right, with "Orbit" badge)
@@ -509,6 +516,7 @@ Rules:
 ### Task 47: Final decision page
 - **Status:** [ ]
 - **Read:** specs/decision-closure.md
+- **Mockup:** docs/mockups/final-decision.png — match this design if available, otherwise follow the spec
 - **Create:** frontend/src/pages/FinalDecision.jsx
 - Route: /cases/:caseId/decide
 - "Is the claim genuine?" header
@@ -531,6 +539,7 @@ Rules:
 ### Task 49: Dashboard page
 - **Status:** [ ]
 - **Read:** specs/dashboard.md
+- **Mockup:** docs/mockups/dashboard.png — match this design if available, otherwise follow the spec
 - **Create:**
   - frontend/src/pages/Dashboard.jsx
   - frontend/src/hooks/useDashboard.js
@@ -591,6 +600,7 @@ Rules:
 ### Task 54: External upload page
 - **Status:** [ ]
 - **Read:** specs/external-upload.md
+- **Mockup:** docs/mockups/external-upload.png — match this design if available, otherwise follow the spec
 - **Create:** frontend/src/pages/ExternalUpload.jsx
 - Route: /upload/:token — NOT protected, does NOT use AppShell
 - Minimal layout: centered, max-width 600px, Zuno logo only
